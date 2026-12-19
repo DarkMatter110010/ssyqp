@@ -23,12 +23,28 @@ from PyQt6.QtWidgets import (
     QMessageBox, QFrame, QCheckBox
 )
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-SETTINGS_PATH = os.path.join(BASE_DIR, 'settings.ini')
+FROZEN = getattr(sys, 'frozen', False)
+# 程序所在目录：打包后为 exe 所在目录，源码运行时为脚本所在目录
+APP_DIR = (os.path.dirname(sys.executable) if FROZEN
+           else os.path.dirname(os.path.abspath(__file__)))
+# 资源目录：打包后为解压目录 _MEIPASS（配置文件随包发布时的落点）
+BUNDLE_DIR = getattr(sys, '_MEIPASS', APP_DIR) if FROZEN else APP_DIR
+BASE_DIR = APP_DIR
+# 优先读写 exe 同级目录的 settings.ini，便于打包后仍可修改配置
+SETTINGS_PATH = os.path.join(APP_DIR, 'settings.ini')
 
-def load_settings(path=SETTINGS_PATH):
-    cp = configparser.ConfigParser()
-    cp.read(path, encoding='utf-8')
+
+def load_settings():
+    """读取 settings.ini：优先 exe 同级目录，其次随包内置的配置。"""
+    cp = configparser.ConfigParser(interpolation=None)
+    candidates = [SETTINGS_PATH]
+    bundled = os.path.join(BUNDLE_DIR, 'settings.ini')
+    if bundled not in candidates:
+        candidates.append(bundled)
+    for path in candidates:
+        if os.path.isfile(path):
+            cp.read(path, encoding='utf-8')
+            break
     return cp
 
 
@@ -48,7 +64,9 @@ def api_base():
 
 def password_hash(raw_password):
     """计算 SHA256(用户密码 + 后缀盐)，用于后端密码校验。"""
-    salt = SETTINGS.get('security', 'salt', fallback='')
+    salt = SETTINGS.get('security', 'salt', fallback='').strip()
+    if not salt:
+        raise ValueError('缺少盐值：未找到有效的 settings.ini')
     return hashlib.sha256((raw_password + salt).encode('utf-8')).hexdigest()
 
 
